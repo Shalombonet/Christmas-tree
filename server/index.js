@@ -9,11 +9,14 @@ import { pathToFileURL } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 try { process.loadEnvFile(path.join(here,'../.env')); } catch (error) { if (error.code !== 'ENOENT') throw error; }
 export function validateProductionConfig(env=process.env) {
-  const required = ['OPERATOR_NAME','WHATSAPP_NUMBER','BACKUP_RETENTION_DAYS'];
+  const required = ['OPERATOR_NAME','CONTACT_EMAIL','WHATSAPP_NUMBER','BACKUP_RETENTION_DAYS','PIN_PEPPER','PIN_ENC_KEY'];
   const missing = required.filter(key => !env[key]?.trim());
   if (missing.length) throw new Error(`Production configuration is incomplete. Set: ${missing.join(', ')}.`);
   if (env.CONTACT_EMAIL?.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(env.CONTACT_EMAIL)) throw new Error('CONTACT_EMAIL must be a valid email address when provided.');
   if (env.WHATSAPP_NUMBER.replace(/\D/g,'').length < 7) throw new Error('WHATSAPP_NUMBER must include an international number with country code.');
+  if (env.PIN_PEPPER.length < 32) throw new Error('PIN_PEPPER must contain at least 32 characters.');
+  const encryptionKey=/^[a-f\d]{64}$/i.test(env.PIN_ENC_KEY)?Buffer.from(env.PIN_ENC_KEY,'hex'):Buffer.from(env.PIN_ENC_KEY,'base64');
+  if (encryptionKey.length !== 32) throw new Error('PIN_ENC_KEY must encode exactly 32 bytes as 64 hex characters or base64.');
   return true;
 }
 if (process.env.NODE_ENV === 'production') validateProductionConfig();
@@ -37,11 +40,19 @@ addColumn('trees', 'unlock_date', "TEXT NOT NULL DEFAULT '2026-12-25'");
 addColumn('trees', 'public', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('trees', 'featured_wish_id', 'TEXT');
 addColumn('trees', 'kind', "TEXT NOT NULL DEFAULT 'family'");
+addColumn('trees', 'pin_salt', 'TEXT');
+addColumn('trees', 'pin_hash', 'TEXT');
+addColumn('trees', 'pin_iv', 'TEXT');
+addColumn('trees', 'pin_tag', 'TEXT');
+addColumn('trees', 'pin_ciphertext', 'TEXT');
+addColumn('trees', 'pin_version', 'INTEGER NOT NULL DEFAULT 1');
 addColumn('wishes', 'pos_x', 'REAL NOT NULL DEFAULT 50');
 addColumn('wishes', 'pos_y', 'REAL NOT NULL DEFAULT 50');
 db.exec(`CREATE TABLE IF NOT EXISTS tree_slug_aliases(
  alias TEXT PRIMARY KEY, tree_id TEXT NOT NULL REFERENCES trees(id) ON DELETE CASCADE
-); CREATE INDEX IF NOT EXISTS idx_trees_slug ON trees(slug); CREATE INDEX IF NOT EXISTS idx_wishes_tree_created ON wishes(tree_id,created_at); CREATE INDEX IF NOT EXISTS idx_visits_tree ON visits(tree_id);`);
+); CREATE TABLE IF NOT EXISTS pin_failures(
+ tree_id TEXT NOT NULL REFERENCES trees(id) ON DELETE CASCADE, ip_hash TEXT NOT NULL, failed_at INTEGER NOT NULL
+); CREATE INDEX IF NOT EXISTS idx_pin_failures_tree_time ON pin_failures(tree_id,failed_at); CREATE INDEX IF NOT EXISTS idx_trees_slug ON trees(slug); CREATE INDEX IF NOT EXISTS idx_wishes_tree_created ON wishes(tree_id,created_at); CREATE INDEX IF NOT EXISTS idx_visits_tree ON visits(tree_id);`);
 const treeCodeAlphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
 function newTreeCode(){return Array.from({length:10},()=>treeCodeAlphabet[crypto.randomInt(treeCodeAlphabet.length)]).join('');}
 for(const existing of db.prepare('SELECT id,slug FROM trees').all()){
@@ -50,6 +61,19 @@ for(const existing of db.prepare('SELECT id,slug FROM trees').all()){
   db.prepare('UPDATE trees SET slug=? WHERE id=?').run(code,existing.id);
   db.prepare('INSERT OR REPLACE INTO tree_slug_aliases(alias,tree_id) VALUES(?,?)').run(existing.slug,existing.id);
 }
+const pinPepper=process.env.PIN_PEPPER||'local-development-pin-pepper-not-for-production';
+const pinEncryptionKey=process.env.PIN_ENC_KEY
+  ? (/^[a-f\d]{64}$/i.test(process.env.PIN_ENC_KEY)?Buffer.from(process.env.PIN_ENC_KEY,'hex'):Buffer.from(process.env.PIN_ENC_KEY,'base64'))
+  : crypto.createHash('sha256').update('local-development-pin-encryption-key-not-for-production').digest();
+function pinHash(pin,salt){return crypto.createHmac('sha256',pinPepper).update(salt).update(pin).digest('hex');}
+function encryptPin(pin){const iv=crypto.randomBytes(12),cipher=crypto.createCipheriv('aes-256-gcm',pinEncryptionKey,iv),ciphertext=Buffer.concat([cipher.update(pin,'utf8'),cipher.final()]);return{iv:iv.toString('hex'),tag:cipher.getAuthTag().toString('hex'),ciphertext:ciphertext.toString('hex')};}
+function decryptPin(tree){const decipher=crypto.createDecipheriv('aes-256-gcm',pinEncryptionKey,Buffer.from(tree.pin_iv,'hex'));decipher.setAuthTag(Buffer.from(tree.pin_tag,'hex'));return Buffer.concat([decipher.update(Buffer.from(tree.pin_ciphertext,'hex')),decipher.final()]).toString('utf8');}
+const forbiddenPins=new Set(['0000','1111','2222','3333','4444','5555','6666','7777','8888','9999','1234','4321']);
+function validPin(pin){return typeof pin==='string'&&/^\d{4}$/.test(pin)&&!forbiddenPins.has(pin);}
+function randomPin(){let pin;do{pin=String(crypto.randomInt(1000,10000));}while(!validPin(pin));return pin;}
+function pinRecord(pin){const salt=crypto.randomBytes(16).toString('hex'),encrypted=encryptPin(pin);return{salt,hash:pinHash(pin,salt),...encrypted};}
+const savePin=db.prepare('UPDATE trees SET pin_salt=?,pin_hash=?,pin_iv=?,pin_tag=?,pin_ciphertext=?,pin_version=pin_version+1 WHERE id=?');
+for(const tree of db.prepare("SELECT * FROM trees WHERE kind='family' AND (pin_hash IS NULL OR pin_ciphertext IS NULL)").all()){const rec=pinRecord(randomPin());savePin.run(rec.salt,rec.hash,rec.iv,rec.tag,rec.ciphertext,tree.id);}
 
 const app = express();
 app.disable('x-powered-by');
@@ -91,6 +115,20 @@ const clean = (v,n=120) => typeof v === 'string' ? v.trim().slice(0,n) : '';
 const validTimezone = value => { try { new Intl.DateTimeFormat('en-US', { timeZone:value }); return true; } catch { return false; } };
 const validDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0,10) === value;
 const getTree = slug => db.prepare('SELECT * FROM trees WHERE slug=? UNION ALL SELECT t.* FROM trees t JOIN tree_slug_aliases a ON a.tree_id=t.id WHERE a.alias=? LIMIT 1').get(slug,slug);
+const accessCookieName=tree=>`wish_access_${tree.id}`;
+function hasFamilyAccess(req,tree){
+  const raw=(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(accessCookieName(tree)+'='))?.slice(accessCookieName(tree).length+1);
+  if(!raw)return false;const [payload,signature,...rest]=decodeURIComponent(raw).split('.');if(!payload||!signature||rest.length)return false;
+  const expected=crypto.createHmac('sha256',pinPepper).update(payload).digest();let given;try{given=Buffer.from(signature,'base64url')}catch{return false;}
+  if(given.length!==expected.length||!crypto.timingSafeEqual(given,expected))return false;
+  try{const token=JSON.parse(Buffer.from(payload,'base64url').toString('utf8'));return token.tree===tree.id&&token.version===tree.pin_version&&token.exp>Date.now()}catch{return false;}
+}
+function setFamilyAccessCookie(req,res,tree){
+  const year=Number(tree.unlock_date.slice(0,4))+1,exp=Date.UTC(year,0,10,23,59,59),payload=Buffer.from(JSON.stringify({tree:tree.id,version:tree.pin_version,exp})).toString('base64url');
+  const signature=crypto.createHmac('sha256',pinPepper).update(payload).digest('base64url');
+  res.append('Set-Cookie',`${accessCookieName(tree)}=${encodeURIComponent(payload+'.'+signature)}; Path=/api/trees/${tree.slug}; Expires=${new Date(exp).toUTCString()}; HttpOnly; SameSite=Lax${process.env.NODE_ENV==='production'?'; Secure':''}`);
+}
+const pinIpHash=req=>crypto.createHmac('sha256',pinPepper).update(req.ip||'unknown').digest('hex');
 if (process.env.NODE_ENV === 'test') {
   app.post('/__test/clock', (req,res) => {
     const value = new Date(req.body?.now);
@@ -137,8 +175,10 @@ app.post('/api/trees', rateLimit('create-tree', 20, 60*60*1000), (req,res) => {
   const unlockYear = Number(new Intl.DateTimeFormat('en-US',{timeZone:timezone,year:'numeric'}).format(clock()));
   const unlockDate = req.body.unlockDate || `${unlockYear}-12-25`;
   if (!validDate(unlockDate)) return res.status(400).json({ error:'Choose a valid unlock date.' });
+  const kind=req.body.kind==='personal'?'personal':'family';
   db.prepare(`INSERT INTO trees(id,name,slug,owner_key,invite_key,style,light,animation,topper,privacy,timezone,created_at,ornament_theme,unlock_date,kind)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id,name,slug,ownerKey,inviteKey,pick(req.body.style,styleOptions,'classic'),pick(req.body.light,lightOptions,'warm'),pick(req.body.animation,animationOptions,'twinkle'),pick(req.body.topper,topperOptions,'star'),pick(req.body.privacy,privacyOptions,'link'),timezone,clock().toISOString(),pick(req.body.ornamentTheme,themeOptions,'classic'),unlockDate,req.body.kind==='personal'?'personal':'family');
+  if(kind==='family'){const rec=pinRecord(randomPin());savePin.run(rec.salt,rec.hash,rec.iv,rec.tag,rec.ciphertext,id);}
   res.status(201).json({ slug, ownerKey, inviteKey });
 });
 app.get('/api/trees/:slug', (req,res) => {
@@ -146,21 +186,48 @@ app.get('/api/trees/:slug', (req,res) => {
   const visitor = clean(req.query.visitor,80) || 'guest';
   db.prepare('INSERT OR IGNORE INTO visits VALUES(?,?)').run(t.id,visitor);
   const owner = req.get('x-owner-key') === t.owner_key, open = isUnlocked(t), state = holidayState(t);
+  const canRead=open&&(owner||(t.kind==='family'&&hasFamilyAccess(req,t)));
   const rows = db.prepare('SELECT id,author,message,ornament,colour,sealed,kind,created_at,pos_x,pos_y FROM wishes WHERE tree_id=? ORDER BY created_at').all(t.id);
   const wishes = rows.map((w,i) => {
     const ring=Math.floor(i/8), slot=i%8, angle=slot*Math.PI/4-Math.PI/2, radius=Math.min(28,12+ring*2.4);
     const result={...w,pos_x:w.pos_x===50?50+Math.cos(angle)*radius:w.pos_x,pos_y:w.pos_y===50?Math.min(86,24+ring*8):w.pos_y,sealed:!!w.sealed};
-    if((w.sealed&&!open) || (t.kind==='personal'&&!owner)) delete result.message;
-    if ((t.kind==='personal'&&!owner) || !w.author || (!owner&&w.sealed&&!open)) delete result.author;
+    if(!canRead){delete result.message;delete result.author;}
+    else if(!w.author)delete result.author;
     return result;
   });
   const visitors = db.prepare('SELECT count(*) n FROM visits WHERE tree_id=?').get(t.id).n;
   const contributors = db.prepare('SELECT count(DISTINCT author) n FROM wishes WHERE tree_id=?').get(t.id).n;
-  res.json({ tree:safeTree(t), wishes, visitors, contributors, unlocked:open, holidayState:state, serverTime:clock().toISOString(), owner, inviteKey:owner?t.invite_key:null, featuredWishId:t.featured_wish_id });
+  res.json({ tree:safeTree(t), wishes, visitors, contributors, unlocked:open, canRead, holidayState:state, serverTime:clock().toISOString(), owner, inviteKey:owner?t.invite_key:null, featuredWishId:t.featured_wish_id });
 });
 app.get('/api/public-trees', (_,res) => {
   const trees = db.prepare("SELECT name,slug,style,created_at FROM trees WHERE public=1 AND privacy='link' ORDER BY created_at DESC LIMIT 60").all();
   res.json({ trees });
+});
+app.get('/api/trees/:slug/pin',(req,res)=>{
+  const t=getTree(clean(req.params.slug,100));if(!t)return res.status(404).json({error:'Tree not found.'});
+  if(req.get('x-owner-key')!==t.owner_key)return res.status(403).json({error:'Only the tree keeper can view the PIN.'});
+  if(t.kind!=='family')return res.status(404).json({error:'A personal tree does not use a family PIN.'});
+  try{return res.json({pin:decryptPin(t)});}catch{return res.status(503).json({error:'The PIN cannot be opened. Check PIN_ENC_KEY.'});}
+});
+app.post('/api/trees/:slug/pin',(req,res)=>{
+  const t=getTree(clean(req.params.slug,100));if(!t)return res.status(404).json({error:'Tree not found.'});
+  if(req.get('x-owner-key')!==t.owner_key)return res.status(403).json({error:'Only the tree keeper can change the PIN.'});
+  if(t.kind!=='family')return res.status(404).json({error:'A personal tree does not use a family PIN.'});
+  const pin=clean(req.body?.pin,4);if(!validPin(pin))return res.status(400).json({error:'Choose four digits. Avoid repeated digits and easy PINs such as 1234.'});
+  const rec=pinRecord(pin);savePin.run(rec.salt,rec.hash,rec.iv,rec.tag,rec.ciphertext,t.id);res.json({ok:true});
+});
+app.post('/api/trees/:slug/unlock',(req,res)=>{
+  const t=getTree(clean(req.params.slug,100));if(!t)return res.status(404).json({error:'Tree not found.'});
+  if(req.get('x-owner-key')===t.owner_key)return res.json({ok:true,owner:true});
+  if(t.kind!=='family')return res.status(403).json({error:'Only the person who planted this tree can read its messages.'});
+  if(!isUnlocked(t))return res.status(423).json({error:'Your messages open on Christmas Day.'});
+  const ipHash=pinIpHash(req),now=Date.now();db.prepare('DELETE FROM pin_failures WHERE failed_at<?').run(now-60*60*1000);
+  const tooManyForTree=db.prepare('SELECT count(*) n FROM pin_failures WHERE tree_id=? AND failed_at>?').get(t.id,now-60*60*1000).n>=20;
+  const tooManyForIp=db.prepare('SELECT count(*) n FROM pin_failures WHERE tree_id=? AND ip_hash=? AND failed_at>?').get(t.id,ipHash,now-10*60*1000).n>=5;
+  const supplied=typeof req.body?.pin==='string'?req.body.pin:'',providedHash=pinHash(/^\d{4}$/.test(supplied)?supplied:'xxxx',t.pin_salt||'');
+  const correct=t.pin_hash&&crypto.timingSafeEqual(Buffer.from(providedHash,'hex'),Buffer.from(t.pin_hash,'hex'));
+  if(tooManyForTree||tooManyForIp||!correct){if(!correct&&!tooManyForTree&&!tooManyForIp)db.prepare('INSERT INTO pin_failures(tree_id,ip_hash,failed_at) VALUES(?,?,?)').run(t.id,ipHash,now);return res.status(tooManyForTree||tooManyForIp?429:403).json({error:tooManyForTree||tooManyForIp?'Too many tries. Please wait a few minutes.':'That PIN did not open the messages.'});}
+  db.prepare('DELETE FROM pin_failures WHERE tree_id=? AND ip_hash=?').run(t.id,ipHash);setFamilyAccessCookie(req,res,t);res.json({ok:true});
 });
 app.post('/api/trees/:slug/wishes', rateLimit('create-wish', 16, 60*60*1000), (req,res) => {
   const t = getTree(clean(req.params.slug,100)); if (!t) return res.status(404).json({ error:'Tree not found.' });
@@ -171,7 +238,7 @@ app.post('/api/trees/:slug/wishes', rateLimit('create-wish', 16, 60*60*1000), (r
   const ring = Math.floor(count / 8), slot = count % 8, angle = (slot / 8) * Math.PI * 2 - Math.PI / 2;
   const radius = Math.min(28, 12 + ring * 2.4), posX = 50 + Math.cos(angle) * radius, posY = Math.min(86, 24 + ring * 8);
   const id = crypto.randomUUID();
-  db.prepare('INSERT INTO wishes(id,tree_id,author,message,ornament,colour,sealed,kind,created_at,pos_x,pos_y) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(id,t.id,author,message,pick(req.body.ornament,ornamentOptions,'bauble'),pick(req.body.colour,colourOptions,'red'),req.body.sealed?1:0,pick(req.body.kind,['wish','memory','greeting','secret'],'wish'),clock().toISOString(),posX,posY);
+  db.prepare('INSERT INTO wishes(id,tree_id,author,message,ornament,colour,sealed,kind,created_at,pos_x,pos_y) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(id,t.id,author,message,pick(req.body.ornament,ornamentOptions,'bauble'),pick(req.body.colour,colourOptions,'red'),1,pick(req.body.kind,['wish','memory'],'wish'),clock().toISOString(),posX,posY);
   res.status(201).json({ id, posX, posY });
 });
 app.patch('/api/trees/:slug', (req,res) => {

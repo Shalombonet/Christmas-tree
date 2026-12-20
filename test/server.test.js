@@ -28,13 +28,33 @@ test('legacy named tree links resolve to their code-only canonical URL',async()=
   const response=await fetch(`${base}/api/trees/okafor-family-old-link`);
   assert.equal(response.status,200);assert.equal((await response.json()).tree.slug,tree.slug);
 });
+test('family messages require the owner-set Christmas PIN after unlock and PIN changes revoke access',async()=>{
+  const tree=await create();
+  const pinResponse=await fetch(`${base}/api/trees/${tree.slug}/pin`,{headers:{'x-owner-key':tree.ownerKey}});
+  assert.equal(pinResponse.status,200);const pin=(await pinResponse.json()).pin;assert.match(pin,/^\d{4}$/);assert.doesNotMatch(pin,/^(0000|1111|2222|3333|4444|5555|6666|7777|8888|9999|1234|4321)$/);
+  await post(`/api/trees/${tree.slug}/wishes`,{author:'Auntie',message:'Only family can read this'});
+  setClockForTests(()=>new Date('2026-12-24T22:59:00.000Z'));
+  assert.equal((await post(`/api/trees/${tree.slug}/unlock`,{pin})).status,423);
+  const locked=await (await fetch(`${base}/api/trees/${tree.slug}`)).text();assert.equal(locked.includes('Only family can read this'),false);
+  setClockForTests(()=>new Date('2026-12-24T23:00:00.000Z'));
+  const noPin=await (await fetch(`${base}/api/trees/${tree.slug}`)).json();assert.equal(noPin.canRead,false);assert.equal('author' in noPin.wishes[0],false);assert.equal('message' in noPin.wishes[0],false);
+  assert.equal((await post(`/api/trees/${tree.slug}/unlock`,{pin:'1111'})).status,403);
+  const allowed=await post(`/api/trees/${tree.slug}/unlock`,{pin});assert.equal(allowed.status,200);
+  const cookie=allowed.headers.get('set-cookie').split(';')[0];
+  const readable=await (await fetch(`${base}/api/trees/${tree.slug}`,{headers:{cookie}})).json();assert.equal(readable.canRead,true);assert.equal(readable.wishes[0].message,'Only family can read this');
+  const changed=await post(`/api/trees/${tree.slug}/pin`,{pin:'2468'},{'x-owner-key':tree.ownerKey});assert.equal(changed.status,200);
+  const revoked=await (await fetch(`${base}/api/trees/${tree.slug}`,{headers:{cookie}})).json();assert.equal(revoked.canRead,false);assert.equal('message' in revoked.wishes[0],false);
+  assert.equal((await post(`/api/trees/${tree.slug}/unlock`,{pin})).status,403);
+  const next=await post(`/api/trees/${tree.slug}/unlock`,{pin:'2468'});assert.equal(next.status,200);
+  setClockForTests(()=>new Date());
+});
 test('sealed text is omitted from locked API responses and unlock uses tree timezone',async()=>{
   setClockForTests(()=>new Date('2026-12-24T22:59:59.000Z'));
   const tree=await create(); await post(`/api/trees/${tree.slug}/wishes`,{author:'Auntie',message:'This is the hidden note',sealed:true});
   const lockedResponse=await fetch(`${base}/api/trees/${tree.slug}?visitor=anon`), lockedText=await lockedResponse.text(),locked=JSON.parse(lockedText); assert.equal(locked.unlocked,false); assert.equal('message' in locked.wishes[0],false);assert.equal(lockedText.includes('This is the hidden note'),false);
   const ownerLocked=await (await fetch(`${base}/api/trees/${tree.slug}?visitor=owner`,{headers:{'x-owner-key':tree.ownerKey}})).json();assert.equal('message' in ownerLocked.wishes[0],false);
   setClockForTests(()=>new Date('2026-12-24T23:00:00.000Z'));
-  const opened=await (await fetch(`${base}/api/trees/${tree.slug}?visitor=friend`)).json(); assert.equal(opened.unlocked,true); assert.equal(opened.wishes[0].message,'This is the hidden note');
+  const opened=await (await fetch(`${base}/api/trees/${tree.slug}?visitor=friend`)).json(); assert.equal(opened.unlocked,true);assert.equal(opened.canRead,false);assert.equal('message' in opened.wishes[0],false);
   assert.equal(isUnlocked({timezone:'Africa/Lagos',unlock_date:'2026-12-25'},new Date('2026-12-24T22:59:59Z')),false);
   assert.equal(isUnlocked({timezone:'Africa/Lagos',unlock_date:'2026-12-25'},new Date('2026-12-24T23:00:00Z')),true);
   assert.equal(isUnlocked({timezone:'Africa/Lagos',unlock_date:'2026-12-25'},new Date('2027-01-01T00:00:00Z')),true);
@@ -66,13 +86,14 @@ test('saved anonymous messages persist across visits and personal trees hide mes
   const first=await (await fetch(`${base}/api/trees/${family.slug}?visitor=returning`)).json();
   const returned=await (await fetch(`${base}/api/trees/${family.slug}?visitor=returning`)).json();
   assert.equal(first.wishes.length,1);assert.equal(returned.wishes.length,1);
-  assert.equal('author' in returned.wishes[0],false);assert.equal(returned.wishes[0].message,'An anonymous message that stays saved');
+  assert.equal('author' in returned.wishes[0],false);assert.equal('message' in returned.wishes[0],false);
   const personal=await (await post('/api/trees',{name:'Personal Christmas',kind:'personal'})).json();
   await post(`/api/trees/${personal.slug}/wishes`,{message:'Only my tree owner can read this'});
   const visitor=await (await fetch(`${base}/api/trees/${personal.slug}?visitor=guest`)).json();
   assert.equal(visitor.tree.kind,'personal');assert.equal(visitor.wishes.length,1);assert.equal('message' in visitor.wishes[0],false);
-  const owner=await (await fetch(`${base}/api/trees/${personal.slug}?visitor=owner`,{headers:{'x-owner-key':personal.ownerKey}})).json();
+  setClockForTests(()=>new Date('2026-12-25T00:00:00.000Z'));const owner=await (await fetch(`${base}/api/trees/${personal.slug}?visitor=owner`,{headers:{'x-owner-key':personal.ownerKey}})).json();
   assert.equal(owner.wishes[0].message,'Only my tree owner can read this');
+  setClockForTests(()=>new Date());
 });
 test('public listing and featuring are owner-controlled',async()=>{
   const invite=await create('invite');
@@ -142,17 +163,18 @@ test('test-only clock override crosses the Lagos unlock boundary',async()=>{
   assert.equal((await (await fetch(`${base}/api/trees/${tree.slug}?visitor=after`)).json()).unlocked,true);
   await fetch(`${base}/__test/clock`,{method:'DELETE'});
 });
-test('production config is required, support email is optional, and clock override rejects production mode',()=>{
-  assert.throws(()=>validateProductionConfig({}),/OPERATOR_NAME, WHATSAPP_NUMBER, BACKUP_RETENTION_DAYS/);
-  assert.equal(validateProductionConfig({OPERATOR_NAME:'Operator',WHATSAPP_NUMBER:'2348012345678',BACKUP_RETENTION_DAYS:'5'}),true);
-  assert.equal(validateProductionConfig({OPERATOR_NAME:'Operator',CONTACT_EMAIL:'hello@example.com',WHATSAPP_NUMBER:'2348012345678',BACKUP_RETENTION_DAYS:'5'}),true);
-  assert.throws(()=>validateProductionConfig({OPERATOR_NAME:'Operator',CONTACT_EMAIL:'not an email',WHATSAPP_NUMBER:'2348012345678',BACKUP_RETENTION_DAYS:'5'}),/valid email address/);
+test('production config requires contact and PIN secrets; test clock override rejects production mode',()=>{
+  const config={OPERATOR_NAME:'Operator',CONTACT_EMAIL:'hello@example.com',WHATSAPP_NUMBER:'2348012345678',BACKUP_RETENTION_DAYS:'5',PIN_PEPPER:'a'.repeat(40),PIN_ENC_KEY:'b'.repeat(64)};
+  assert.throws(()=>validateProductionConfig({}),/OPERATOR_NAME, CONTACT_EMAIL, WHATSAPP_NUMBER, BACKUP_RETENTION_DAYS, PIN_PEPPER, PIN_ENC_KEY/);
+  assert.equal(validateProductionConfig(config),true);
+  assert.throws(()=>validateProductionConfig({...config,CONTACT_EMAIL:'not an email'}),/valid email address/);
+  assert.throws(()=>validateProductionConfig({...config,PIN_PEPPER:'short'}),/at least 32 characters/);
+  assert.throws(()=>validateProductionConfig({...config,PIN_ENC_KEY:'bad'}),/exactly 32 bytes/);
   const mode=process.env.NODE_ENV;process.env.NODE_ENV='production';
   try { assert.throws(()=>setClockForTests(()=>new Date('2026-12-25T00:00:00Z')),/disabled in production/); }
   finally { process.env.NODE_ENV=mode; setClockForTests(()=>new Date()); }
-});
-test('tree:set-unlock updates one tree; sealed family message stays private then opens',async()=>{
-  const tree=db.prepare('SELECT slug,unlock_date FROM trees LIMIT 1').get();
+});test('tree:set-unlock updates one tree; sealed family message stays private then opens',async()=>{
+  const tree=db.prepare('SELECT slug,unlock_date,owner_key AS ownerKey FROM trees LIMIT 1').get();
   const run=(...args)=>spawnSync(process.execPath,['scripts/set-unlock.js',...args],{cwd:path.resolve('.'),encoding:'utf8',env:process.env});
   const changed=run(tree.slug,'2026-12-27');assert.equal(changed.status,0,changed.stderr);assert.match(changed.stdout,/will unlock at midnight/);
   assert.equal(db.prepare('SELECT unlock_date FROM trees WHERE slug=?').get(tree.slug).unlock_date,'2026-12-27');
@@ -161,6 +183,6 @@ test('tree:set-unlock updates one tree; sealed family message stays private then
   setClockForTests(()=>new Date('2026-12-26T22:59:00.000Z'));
   const locked=await (await fetch(`${base}/api/trees/${tree.slug}?visitor=unlock-before`)).json();assert.equal(locked.unlocked,false);assert.equal('message' in locked.wishes.find(w=>w.id==='unlock-proof'),false);
   setClockForTests(()=>new Date('2026-12-26T23:00:00.000Z'));
-  const opened=await (await fetch(`${base}/api/trees/${tree.slug}?visitor=unlock-after`)).json();assert.equal(opened.unlocked,true);assert.equal(opened.wishes.find(w=>w.id==='unlock-proof').message,'Family secret');setClockForTests(()=>new Date());
+  const opened=await (await fetch(`${base}/api/trees/${tree.slug}?visitor=unlock-after`,{headers:{'x-owner-key':tree.ownerKey}})).json();assert.equal(opened.unlocked,true);assert.equal(opened.wishes.find(w=>w.id==='unlock-proof').message,'Family secret');setClockForTests(()=>new Date());
   assert.notEqual(run(tree.slug,'2026-02-31').status,0);
 });
