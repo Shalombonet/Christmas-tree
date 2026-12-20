@@ -46,7 +46,7 @@ const treeCodeAlphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
 function newTreeCode(){return Array.from({length:10},()=>treeCodeAlphabet[crypto.randomInt(treeCodeAlphabet.length)]).join('');}
 for(const existing of db.prepare('SELECT id,slug FROM trees').all()){
   if(new RegExp(`^[${treeCodeAlphabet}]{10}$`).test(existing.slug)) continue;
-  let code; do { code=newTreeCode(); } while(db.prepare('SELECT 1 FROM trees WHERE slug=?').get(code));
+  let code; do { code=newTreeCode(); } while(db.prepare('SELECT 1 FROM trees WHERE slug=?').get(code)||db.prepare('SELECT 1 FROM tree_slug_aliases WHERE alias=?').get(code));
   db.prepare('UPDATE trees SET slug=? WHERE id=?').run(code,existing.id);
   db.prepare('INSERT OR REPLACE INTO tree_slug_aliases(alias,tree_id) VALUES(?,?)').run(existing.slug,existing.id);
 }

@@ -21,6 +21,13 @@ const create=async(privacy='link')=>{const r=await post('/api/trees',{name:'Okaf
 test('creation makes a code-only unique slug and stores access keys',async()=>{
   const a=await create(),b=await create(); assert.match(a.slug,/^[abcdefghjkmnpqrstuvwxyz23456789]{10}$/);assert.doesNotMatch(a.slug,/okafor|christmas/i); assert.notEqual(a.slug,b.slug); assert.equal(a.ownerKey.length,64); assert.equal(a.inviteKey.length,64);
 });
+test('legacy named tree links resolve to their code-only canonical URL',async()=>{
+  const tree=await create();
+  const id=db.prepare('SELECT id FROM trees WHERE slug=?').get(tree.slug).id;
+  db.prepare('INSERT INTO tree_slug_aliases(alias,tree_id) VALUES(?,?)').run('okafor-family-old-link',id);
+  const response=await fetch(`${base}/api/trees/okafor-family-old-link`);
+  assert.equal(response.status,200);assert.equal((await response.json()).tree.slug,tree.slug);
+});
 test('sealed text is omitted from locked API responses and unlock uses tree timezone',async()=>{
   setClockForTests(()=>new Date('2026-12-24T22:59:59.000Z'));
   const tree=await create(); await post(`/api/trees/${tree.slug}/wishes`,{author:'Auntie',message:'This is the hidden note',sealed:true});
