@@ -1,0 +1,2 @@
+﻿import React from 'react';
+export default function MadeFor({onCreate}){return <section className="made-for"><div className="made-copy"><span className="hand-label">A tree for your people</span><h2>Make a tree<br/>for your family.</h2><p>Bring everyone together in one place, wherever they are.</p><button className="ribbon-button" onClick={onCreate}>Plant a tree</button></div><div className="made-stamps"><span>FAMILY<br/>TOGETHER</span><span>OUR FIRST<br/>CHRISTMAS</span><span>THE WORK<br/>FAMILY</span><span>FRIENDS<br/>LIKE FAMILY</span></div></section>}

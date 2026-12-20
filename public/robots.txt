@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+Disallow: /tree/
+Sitemap: /sitemap.xml

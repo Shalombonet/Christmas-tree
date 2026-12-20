@@ -1,0 +1,34 @@
+{
+  "name": "a-wish-tree",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently \"npm:dev:server\" \"npm:dev:client\"",
+    "dev:server": "node server/index.js",
+    "dev:client": "vite",
+    "build": "vite build",
+    "test": "node --test",
+    "test:browser": "playwright test",
+    "smoke:production": "node scripts/prod-smoke.mjs",
+    "migrate": "node server/index.js --migrate",
+    "tree:set-unlock": "node scripts/set-unlock.js",
+    "seed:messages": "node scripts/seed-messages.js",
+    "backup": "node scripts/backup.js",
+    "restore": "node scripts/restore.js",
+    "start": "node server/index.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "^12.4.1",
+    "express": "^5.1.0",
+    "lucide-react": "^0.468.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@vitejs/plugin-react": "^5.1.1",
+    "concurrently": "^9.2.1",
+    "vite": "^7.2.2"
+  }
+}

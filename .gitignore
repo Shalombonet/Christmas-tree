@@ -1,0 +1,16 @@
+node_modules/
+dist/
+server/wish-tree.sqlite
+server/wish-tree.sqlite-shm
+server/wish-tree.sqlite-wal
+.env
+
+test-results/playwright/
+test-results/live-page-check.mjs
+
+# Generated browser reports and local screenshots
+test-results/
+
+# Local editor and recovery copies
+src/*.bak
+src/*.new
