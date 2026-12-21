@@ -48,6 +48,15 @@ test('family messages require the owner-set Christmas PIN after unlock and PIN c
   const next=await post(`/api/trees/${tree.slug}/unlock`,{pin:'2468'});assert.equal(next.status,200);
   setClockForTests(()=>new Date());
 });
+test('PIN brute-force limits pause the tree after twenty failures across IPs',async()=>{
+  const tree=await create();setClockForTests(()=>new Date('2026-12-24T23:00:00.000Z'));app.set('trust proxy',true);
+  try{
+    let response;
+    for(let i=0;i<20;i++)response=await post(`/api/trees/${tree.slug}/unlock`,{pin:'0000'},{'x-forwarded-for':`198.51.100.${Math.floor(i/5)+1}`});
+    assert.equal(response.status,429);assert.match((await response.json()).error,/paused for a little while/);
+    const owner=await (await fetch(`${base}/api/trees/${tree.slug}`,{headers:{'x-owner-key':tree.ownerKey}})).json();assert.equal(owner.pinPaused,true);
+  }finally{app.set('trust proxy',false);setClockForTests(()=>new Date());}
+});
 test('sealed text is omitted from locked API responses and unlock uses tree timezone',async()=>{
   setClockForTests(()=>new Date('2026-12-24T22:59:59.000Z'));
   const tree=await create(); await post(`/api/trees/${tree.slug}/wishes`,{author:'Auntie',message:'This is the hidden note',sealed:true});
@@ -95,14 +104,12 @@ test('saved anonymous messages persist across visits and personal trees hide mes
   assert.equal(owner.wishes[0].message,'Only my tree owner can read this');
   setClockForTests(()=>new Date());
 });
-test('public listing and featuring are owner-controlled',async()=>{
+test('tree listing is disabled and featured message edits require the owner key',async()=>{
   const invite=await create('invite');
   const wish=await (await post(`/api/trees/${invite.slug}/wishes`,{author:'Guest',message:'A feature-worthy wish'})).json();
   assert.equal((await fetch(`${base}/api/trees/${invite.slug}`,{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({featuredWishId:wish.id})})).status,403);
   assert.equal((await fetch(`${base}/api/trees/${invite.slug}`,{method:'PATCH',headers:{'content-type':'application/json','x-owner-key':invite.ownerKey},body:JSON.stringify({featuredWishId:wish.id})})).status,200);
-  const publicTree=await create();
-  await fetch(`${base}/api/trees/${publicTree.slug}`,{method:'PATCH',headers:{'content-type':'application/json','x-owner-key':publicTree.ownerKey},body:JSON.stringify({public:true})});
-  const gallery=await (await fetch(`${base}/api/public-trees`)).json(); assert.ok(gallery.trees.some(x=>x.slug===publicTree.slug)); assert.ok(!gallery.trees.some(x=>x.slug===invite.slug));
+  assert.equal((await fetch(`${base}/api/public-trees`)).status,404);
   assert.equal((await (await fetch(`${base}/api/trees/${invite.slug}`)).json()).featuredWishId,wish.id);
 });
 test('wish endpoint applies a per-client spam limit',async()=>{

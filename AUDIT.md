@@ -1,89 +1,59 @@
-# A Wish Tree launch audit
+# A Wish Tree checklist audit
 
-**Updated:** 20 December 2026
+Updated: 21 December 2026
 
-## Feature-freeze status
+Status reflects this working tree. “Done, untested” means implemented in code but not verified end to end in the current pass. “Not done” means a requested requirement is still missing or materially incomplete.
 
-| Item | Status | Proof | Known problem |
-| --- | --- | --- | --- |
-| 1. Fonts | done, browser-verified | `browser-tests/launch-round.spec.js`, test `self-hosted fonts load in wizard, form, buttons and legal page`; `test-results/screenshots/fonts-wizard.png`, `fonts-message-form.png`, `fonts-privacy.png` | No Google Fonts requests observed. All woff2 responses were same-origin HTTP 200. |
-| 2. Configuration and legal pages | done, browser-verified | `.env.example`; `.env` has fake local test values; legal screenshots `help-footer-390x844.png`, `privacy-footer-390x844.png`, `terms-footer-390x844.png`; startup error `test-results/prod-missing-config.txt` | Replace local values with truthful Fly secrets before deployment. |
-| 3. Footer and help | done, browser-verified | `src/SiteFooter.jsx`, `public/help/index.html`; screenshots `help-footer-{390x844,1440x900}.png` | No local browser issue found. |
-| 4. Pile cap | done, browser-verified | Test `five, twenty-four, and eighty messages keep a bounded non-overlapping pile at every viewport`; screenshots for 5/24/80 at 390x844 and 1440x900; dev seed is tested in `test/server.test.js` | The seed command refuses to run with `NODE_ENV=production`. |
-| 5. Hide unfinished controls | done, browser-verified | `test/server.test.js` forces link access; Playwright checks visitor and owner controls. Full destination inventory is below. | Advanced and invite-only controls are absent; link is the only server-supported contribution mode. |
-| 6. Missing trees | done, browser-verified | Test `deleted remembered trees recover home; mistyped links show a themed not-found page`; `missing-remembered-tree.png`, `mistyped-tree.png` | None found locally. |
-| 7. Visual fixes | done, browser-verified | `landing-{390x844,1440x900}.png`, `wizard-step2-{390x844,1440x900}.png`, `tree-page-{390x844,1440x900}.png`; headline bounds and title metadata assertions | Screenshots were visually reviewed locally. |
-| 8. Unlock script | done, browser-verified | Browser test `tree:set-unlock CLI, family unboxing, sealed-response omission, and owner removal work` runs `scripts/set-unlock.js` on its local family tree, confirms the before-midnight lock and after-midnight visitor unboxing; API regression test `tree:set-unlock updates one tree; sealed family message stays private then opens` | No live Fly tree exists yet. |
-| 9. Browser tests | done, browser-verified | Chromium suite: 11 passed. Individual test mapping is below. | Production host has not been provisioned. |
-| 10. Final checks | done, browser-verified | Exact command summaries below | No live production domain exists yet. |
-
-## Browser test results
-
-All tests below passed in real Chromium through Playwright.
-
-| Request | Result | Playwright test |
+| Item | Status | Known problems |
 | --- | --- | --- |
-| 9a. Family plant, named and anonymous messages, leave/return/reload/server restart | pass | `plant a tree and saved messages remain after leaving, returning, and reloading`; `named and anonymous messages survive leaving, return, and an API server restart` |
-| 9b. Personal visitor cannot read; owner private link can after unlock | pass | `personal-tree visitors cannot read messages after unlock; owner private link can unbox` |
-| 9c. Owner removal visible to everyone | pass | `family unboxing, sealed-response omission, and owner removal work` |
-| 9d. Lagos midnight, open/next/previous/progress/read all | pass | `family unboxing, sealed-response omission, and owner removal work` |
-| 9e. Production rejects test-clock override | pass | `production server rejects the test-clock override endpoint` |
-| 9f. Remembered root redirect, two-tree switcher, `?home=1` | pass | `plant a tree and saved messages remain after leaving, returning, and reloading`; `remembered tree switcher and explicit home route work` |
-| 9g. Sealed text absent from API/network, HTML, page body and JS | pass | `family unboxing, sealed-response omission, and owner removal work` |
-| 9h. Console errors, overlap and horizontal overflow | pass | `five, twenty-four, and eighty messages keep a bounded non-overlapping pile at every viewport`; viewports 390x844, 768x1024, 1440x900 and 1920x1080 |
+| 1. Family and personal trees | done, untested | Family is the default. Personal message text is creator-only. |
+| 2. Text messages wait until Christmas | done, untested | The send endpoint always stores messages as waiting; no open-now option is exposed. |
+| 3. Family PIN and personal privacy | done, untested | PIN access and owner access are enforced by the API. |
+| 4. Locked responses omit names and text | done, untested | API tests cover omission; browser/network bundle checks have not been rerun after the latest edits. |
+| 5. Pre-Christmas count only | done, untested | Verify rendered visitor-facing UI at all viewports. |
+| 6. Self-hosted fonts | done, untested | Gloock, Newsreader and Reenie Beanie are self-hosted/preloaded. No Google font imports found. |
+| 7. Production configuration | done, untested | Six secrets are required at production startup and documented in `.env.example`; real operator values are missing. |
+| 8. Layout, heading, countdown, wizard | not done | Existing visual work is present, but continuous-band and non-overlap conditions need fresh browser review. |
+| 9. Bounded message pile and seed script | done, untested | API seed command is development-only. Need current screenshots for 5, 24 and 80 messages. |
+| 10. Hide unfinished controls | not done | Legacy UI/API fields remain for some hidden settings; complete destination and copy scan is needed. |
+| 11. Missing trees | done, untested | Remembered trees are cleared and the landing notice uses the requested one-line wording; themed stranger not-found behavior still needs a fresh browser check. |
+| 12. Remembered trees and switcher | done, untested | Includes bot guard, owner-first return, tree switcher and `?home=1`; behavior after deleted-tree redirects needs browser check. |
+| 13. Three-step wizard | not done | Draft persistence and looks exist. Step 3 copy and action flow are present, but each look is not a distinct silhouette and exact step presentation is unverified. |
+| 14. Plant directly into tree | done, untested | No ready screen in the current wizard. |
+| 15. First-visit invite bar | not done | Public link is separated from the owner key, but exact copy labels, native sharing and reminder action need completion and browser check. |
+| 16. Owner menu | not done | Private link copy/WhatsApp and PIN controls exist. “Remind the family” is missing; some wording differs. |
+| 17. Lost-link reminder | not done | Reminder exists, but persistence/once-only and Dec 24 behavior are not fully implemented. |
+| 18. Product copy and COPY.md | not done | COPY.md is a change log, not the required screen-by-screen string inventory. Some legacy wording/encoding remains. |
+| 19. Footer, help and legal pages | not done | Footer/help and legal pages exist; full exact FAQ, word count and legal truth review remain. |
+| 20. Message form | not done | Character counter, idea prompts, ornament and colour controls were added. A mini envelope preview and post-send “Leave another” state are missing. |
+| 21. Unguessable URL, noindex and lookup limit | done, untested | New URLs are random code-only. Legacy names resolve by alias. Robots and headers exist; rate limiting is in-memory and resets on restart. |
+| 22. PIN generation and encryption | done, untested | Generated PIN, HMAC, AES-GCM and owner-only endpoint are implemented. |
+| 23. Christmas PIN screen and owner card | not done | Basic PIN entry works. Four separate digit boxes, paste/auto-advance, owner day card and one-off reminder are missing. |
+| 24. Unboxing | not done | One-at-a-time navigation and read-all exist. Envelope opening animation/state and after-Christmas thank-you state are missing. |
+| 25. PIN brute-force controls | done, untested | Per-IP and per-tree locks are implemented. Current browser proof is not rerun. |
+| 26. Message API access and reports | not done | Access gating and removal exist. Reporting is a mailto route, not an in-app report flow; deletion timing differs from the requested after-unlock rule. |
+| 27. Need-an-idea prompts | done, untested | Eight prompts cycle and append without replacing typed text. |
+| 28. Remind the family | not done | Owner reminder link and Dec 24 nudge are missing. |
+| 29. Sound toggle | not done | No sound toggle or synthesized sound implementation. |
+| 30. Hearts | not done | No heart endpoint, storage or UI. |
+| 31. Unlock date CLI | done, untested | Script and npm command exist; current API tests include it. |
+| 32. Requested API/Chromium matrix | not done | API suite last passed 19/19 before the latest UI edits. Full requested Playwright cases and screenshot set are not currently proven. |
+| 33. README and audit status | done, untested | Audit now lists all 34 numbered requirements; recheck README for any stale claims. |
+| 34. Windows deployment package | not done | Fly steps exist. Automated daily backup scheduling and live restore/deploy checks are absent; nothing is deployed. |
 
-The font proof test cache-busts self-hosted font requests so the recorded responses are HTTP 200 and asserts no request to `fonts.googleapis.com` or `fonts.gstatic.com`. Responsive screenshots and missing-tree screenshots are saved under `test-results/screenshots/`.
+## Verification recorded this pass
 
-## Interactive control destination inventory
+- `npm test`: 19 passed after the final idea-chip interaction change.
+- `npm run build`: passed after the final idea-chip interaction change.
+- Focused Chromium journeys: PIN entry passed 1/1; the updated current plant/invite/message journey passed 1/1.
+- Full Chromium suite: not completed. Some older `launch-round` cases still assert removed wizard and message wording and need updating before a full-suite result can be reported.
 
-### Landing page
+## Needs your input
 
-- Brand link reloads `/`; `The little ritual` jumps to `#how`; `The magic` jumps to `#magic`. Header, hero and final create buttons, plus `Make one for us`, open the creation wizard.
-- `I have a tree link` opens the tree-link entry dialog; submitting a valid tree URL navigates to that tree.
-- Footer `Questions or help?` goes to `/help`; `Chat on WhatsApp` opens the configured `wa.me` link; `Privacy` goes to `/privacy.html`; `Terms` goes to `/terms.html`; the contact email opens a `mailto:` link.
+- Operator name
+- Contact email
+- WhatsApp number
+- Backup retention period
+- Confirmation of the exact public backup schedule/location and support/report handling process before the legal pages are final
 
-### Wizard
-
-- Close button and step-zero `Close` dismiss the wizard; `Back` returns one step.
-- Family/group and personal radio options set the tree kind.
-- The five look buttons set the selected style in place.
-- `Next step` advances to the next wizard step; `Plant our tree` creates the tree and opens the ready step.
-- `Copy private owner link` copies the owner URL; `Send to myself on WhatsApp` opens a `wa.me` share URL; `Enter your tree` navigates to the planted tree.
-
-### Tree page as visitor
-
-- The A Wish Tree brand opens `My trees`; a remembered tree button opens that tree; `Forget` removes it from this device; `Plant a new tree` opens the wizard; `Visit a tree by link` opens the link-entry dialog.
-- Header `Invite your people` and tree action `Invite people` open the share dialog.
-- `Leave a message` opens the message form; `Send` saves the message; close dismisses the form.
-- `Read the wishes` shows the complete message list; `Back to tree` returns to the tree.
-- Envelope buttons show their message after unlock; a sealed envelope before unlock displays the opening notice.
-- `+N more` opens the full message list.
-- Visitors do not see `Change the lights`, tree deletion or message-removal controls.
-
-### Tree page as owner
-
-- Owner sees the visitor controls plus `Change the lights` and `Tree keeper settings`; both open the decoration/settings dialog, and `Save the little changes` applies its values.
-- `Delete this tree` opens the delete confirmation; confirming removes the tree and returns home.
-- Each message card's remove control deletes that message for everyone.
-- Unboxing `Close` dismisses the viewer; `Previous` and `Next` change the message; `Read all messages` displays the full list.
-- Share-dialog `Copy` copies the tree URL; `Share an invitation` invokes the native share action or copies the invitation; `Copy the whole invitation` copies its text; `Send with WhatsApp` opens the `wa.me` link.
-
-### Help, privacy and terms
-
-- Help `Back to the tree` goes to `/?home=1`.
-- `Report a message by email` opens a `mailto:` link to `CONTACT_EMAIL`.
-- Every footer `Questions or help?` goes to `/help`; `Chat on WhatsApp` opens the configured `wa.me` link; `Privacy` and `Terms` open their respective legal pages; visible contact email opens `mailto:`.
-- Legal-page `Back to A Wish Tree` returns to `/?home=1`.
-
-## Final command summaries
-
-- `npm test`: 16 tests, 16 passed, 0 failed.
-- `npm run build`: passed; Vite transformed 1,586 modules and wrote the production bundle.
-- `npm run smoke:production`: `Production title, Open Graph and Twitter titles, absolute image, and disabled production clock verified.`
-- `npm run test:browser`: 11 passed (1.0m).
-
-## Configuration and deployment status
-
-`.env.example` documents all four required production variables. Local `.env` values are fake examples. The startup failure output for a missing variable is in `test-results/prod-missing-config.txt`. The Windows Fly install, app, volume, secrets, migration, one-machine and daily backup instructions are in `README.md`.
-
-No Fly app was created and nothing was deployed. The restore script has been tested against a temporary SQLite database; Fly's snapshot restore remains untested until a Fly app and volume exist. Replace fake values with real operator details before deployment.
+No deployment has been performed. This audit does not mark the project launch-ready.

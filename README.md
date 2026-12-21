@@ -18,26 +18,13 @@ Run the API tests with `npm test`, the Chromium persistence journey with `npm ru
 
 ## Configuration
 
-Copy `.env.example` to `.env` and set:
+Copy `.env.example` to `.env` for local settings. Production startup requires `OPERATOR_NAME`, `CONTACT_EMAIL`, `WHATSAPP_NUMBER`, `BACKUP_RETENTION_DAYS`, `PIN_PEPPER` and `PIN_ENC_KEY`. `PIN_PEPPER` must contain at least 32 random characters. `PIN_ENC_KEY` must encode exactly 32 random bytes as 64 hexadecimal characters or base64. Keep both values in a password manager: losing `PIN_ENC_KEY` prevents the creator from viewing stored family PINs. The WhatsApp number is used only in a `wa.me` URL.
 
-| Variable | Purpose |
-| --- | --- |
-| `PORT` | HTTP port. Defaults to 3001. |
-| `DB_PATH` | SQLite file path. On a persistent host, point this to the mounted durable volume. |
-| `NODE_ENV` | Set `production` to serve `dist/` with production headers and caching. |
-| `PUBLIC_ORIGIN` | Canonical HTTPS origin used for tree Open Graph and sitemap links. |
-| `OPERATOR_NAME` | Operator name displayed on legal pages. |
-| `OPERATOR_ADDRESS` | Optional operator address on legal pages. |
-| `BACKUP_RETENTION_DAYS` | Number of days backup copies are retained, shown on the privacy page. |
-| `CONTACT_EMAIL` | Required production contact address for legal pages and footer. |
-| `WHATSAPP_NUMBER` | Required production international number for the footer `wa.me` link. Store digits only, including country code. |
+Tree URLs use a random ten-character code. Existing named URLs are kept as aliases and open at the code-only URL. Tree pages are disallowed in `robots.txt`; production adds a no-index directive. Family messages wait until midnight on 25 December in Lagos, then visitors need the creator's four-digit PIN. Personal messages remain readable only by their creator, after they open, using the private link.
 
-Tree creation defaults to December 25 of the current year and `Africa/Lagos`. The server stores the unlock date and compares it with the current date in that timezone; the browser clock does not decide whether a sealed message is open. The creation flow currently offers a family or personal tree and five appearance presets. Production startup stops with the names of any missing `OPERATOR_NAME`, `CONTACT_EMAIL`, `WHATSAPP_NUMBER`, or `BACKUP_RETENTION_DAYS` values.
+## Owner and family access
 
-## Owner and invitation access
-
-Creating a tree returns a random 256-bit owner key. The browser keeps it in local storage for that tree and sends it to owner-only API routes. It remembers tree slugs on the current device and returns to a sole remembered tree when the bare root URL is opened; `/?home=1` opens the landing page directly. Contributors do not create accounts. Anyone with a tree link can contribute. Treat the owner link as private and use HTTPS in production. There is no account recovery or owner transfer yet.
-
+The creator's private key is stored in the browser and in the URL fragment when they copy their private link. The server removes the fragment from the address bar after reading it. Keep the private link safe; there are no accounts, recovery or owner transfer. Family visitors can leave messages from the ordinary tree link. After Christmas, a correct PIN grants access with a tree-scoped HTTP-only cookie until 10 January. Changing the PIN revokes previous access cookies. Personal tree visitors can leave messages but cannot read them.
 ## Database and backups
 
 SQLite migrations create and update the schema at server startup. They add indexes for tree slugs, tree wish timelines, and visitor lookups. Run `npm run backup -- .\wish-tree-backup.sqlite` to use SQLite's online backup API while the server is running. Keep manual backups off the application volume. The tested Windows restore command is `npm run restore -- .\wish-tree-backup.sqlite`; stop the server first, then run `npm run migrate` before restarting. The restore script checks backup integrity before replacing the configured database.
@@ -49,7 +36,7 @@ This stack uses SQLite, so a single Fly Machine with a mounted volume is a strai
 1. In PowerShell, install Fly's CLI with `iwr https://fly.io/install.ps1 -useb | iex`, then sign in with `fly auth login`. Create an app with `fly apps create --generate-name` and put the returned app name in `fly.toml`.
 2. Replace `replace-with-your-unique-app-name` in `fly.toml` with that name. Change `primary_region` from `lhr` if another region suits your visitors. The included Dockerfile installs native build tools, builds the frontend, and starts Express on port 8080.
 3. Create a persistent volume in the same region: `fly volumes create wish_tree_data -a your-app-name -r lhr --size 1 --snapshot-retention 5` (change `lhr` if you changed the configured region). Confirm `fly.toml` mounts it at `/data` and sets `DB_PATH=/data/wish-tree.sqlite`.
-4. Set the real operator details as Fly secrets: `fly secrets set -a your-app-name PUBLIC_ORIGIN=https://your-app-name.fly.dev OPERATOR_NAME="Your operator name" CONTACT_EMAIL=you@example.com WHATSAPP_NUMBER=2348012345678 BACKUP_RETENTION_DAYS=5`.
+4. Generate the PIN secrets in PowerShell with Node's cryptographic random generator: `$pinPepper = node -p "require('node:crypto').randomBytes(32).toString('base64url')"` and `$pinEncKey = node -p "require('node:crypto').randomBytes(32).toString('hex')"`. Save both values in a password manager before continuing. Set the required values as Fly secrets: `fly secrets set -a your-app-name PUBLIC_ORIGIN=https://your-app-name.fly.dev OPERATOR_NAME="Your operator name" CONTACT_EMAIL=you@example.com WHATSAPP_NUMBER=2348012345678 BACKUP_RETENTION_DAYS=5 PIN_PEPPER=$pinPepper PIN_ENC_KEY=$pinEncKey`.
 5. Deploy with `fly deploy -a your-app-name`, then run migrations on the live machine with `fly ssh console -a your-app-name -C "npm run migrate"`. Keep one machine running with `fly scale count 1 -a your-app-name`; verify with `fly status -a your-app-name` and `fly checks list -a your-app-name`. The included service config disables auto-stop and sets `min_machines_running = 1`.
 6. Fly provides HTTPS for the `fly.dev` hostname. For your own domain, add it with `fly certs add -a your-app-name yourdomain.com`, follow `fly certs setup` for DNS ownership records, and set `PUBLIC_ORIGIN` to the custom HTTPS URL. Fly's [custom domain guide](https://docs.fly.io/networking/custom-domain/) has the current DNS steps.
 7. Verify `https://your-app-name.fly.dev/api/health`, create a test tree, and verify a shared tree link and its Open Graph title. Take a database backup before any restore or volume change.
@@ -64,25 +51,8 @@ For logs and incident checks, start with `fly logs -a your-unique-app-name` and 
 
 ## Privacy and content
 
-Visitor counts use a random first-party browser identifier stored in local storage, not an ad tracking SDK. Messages render as text in React. Anonymous messages are stored without a name; sealed text is omitted from visitor API responses until its stored unlock moment. On personal trees, message text is returned only to the owner. Owners can remove messages or delete their tree. See the [help center](/help), [privacy notice](/privacy.html) and [terms](/terms.html).
+Visitor counts use a random first-party browser identifier stored in local storage, not an advertising tracker. Messages render as text in React. Anonymous messages are stored without a name. Before Christmas, message text and names are omitted from visitor API responses. After Christmas, family visitors need the PIN; personal messages are returned only to the creator after opening. See the [help center](/help), [privacy notice](/privacy.html) and [terms](/terms.html).
 
 ## Current limitations
 
-Tree owners use secure bearer links stored in that browser; there are no accounts, password recovery, or owner transfer. Sealed messages remain hidden until the saved unlock time, but content itself is not end-to-end encrypted. SQLite on one Fly volume provides a single-machine launch, not multi-region availability; Fly snapshots are provider backups and do not replace off-volume exports for important data. Advanced owner settings and invite-only mode are hidden; link sharing is the only supported mode. Remote Fly deployment and restore are not verified until you create the app.
-
-## Feature-freeze proof status
-
-| Item | Status | Proof |
-| --- | --- | --- |
-| 1. Fonts | done, browser-verified | `test-results/screenshots/fonts-wizard.png`, `fonts-message-form.png`, `fonts-privacy.png` |
-| 2. Configuration and legal pages | done, browser-verified | `.env.example`; `test-results/screenshots/privacy-footer-390x844.png`, `terms-footer-390x844.png`, `help-footer-390x844.png`; startup failure output in `test-results/prod-missing-config.txt` |
-| 3. Footer and help | done, browser-verified | `src/SiteFooter.jsx`, `public/help/index.html`, legal footer screenshots |
-| 4. Pile cap | done, browser-verified | pile screenshots for counts 5, 24, 80 at 390x844 and 1440x900; dev seed test in `test/server.test.js` |
-| 5. Hide unfinished controls | done, browser-verified | visible visitor/owner controls and destinations are listed in `AUDIT.md`; invite and view settings are forced to link access in the API |
-| 6. Missing trees | done, browser-verified | `test-results/screenshots/missing-remembered-tree.png`, `mistyped-tree.png` |
-| 7. Visual fixes | done, browser-verified | landing, wizard step 2 and tree screenshots at 390x844 and 1440x900 |
-| 8. Unlock script | done, browser-verified | local test-tree before/after unlock test in `test/server.test.js` |
-| 9. Browser tests | done, browser-verified | 11 Playwright Chromium tests; names and a-h mapping in `AUDIT.md` |
-| 10. Final checks | done, browser-verified | `npm test`, `npm run build`, `npm run smoke:production`; summaries in `AUDIT.md` |
-
-See [AUDIT.md](./AUDIT.md) for the complete control inventory, proof mapping and known deployment limits.
+This is not yet launch-ready. The family PIN is a shared four-digit code, not a member account; anyone who has both the tree link and PIN can read family messages. There is no automatic off-site backup job. The app does not provide message reactions, sound, starter ideas, or family reminders. A full Chromium review of every checklist flow and production deployment have not been completed. See [AUDIT.md](./AUDIT.md) for item-by-item status and known gaps.
