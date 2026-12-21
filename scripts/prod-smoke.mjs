@@ -8,9 +8,10 @@ process.env.PORT = '3213';
 process.env.DB_PATH = database;
 process.env.PUBLIC_ORIGIN = 'https://preview.example';
 process.env.OPERATOR_NAME = 'Smoke Test Operator';
-process.env.CONTACT_EMAIL = 'smoke@example.test';
 process.env.WHATSAPP_NUMBER = '2348012345678';
 process.env.BACKUP_RETENTION_DAYS = '5';
+process.env.PIN_PEPPER = 'smoke-test-pepper-value-at-least-32-bytes-long';
+process.env.PIN_ENC_KEY = 'b'.repeat(64);
 const { app, db } = await import('../server/index.js');
 const server = app.listen(3213, '127.0.0.1');
 try {

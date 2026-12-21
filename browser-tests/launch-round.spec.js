@@ -104,7 +104,7 @@ test('remembered tree switcher and explicit home route work',async({page,request
 
 test('production server rejects the test-clock override endpoint',async({request})=>{
   const port=3214,database=path.join(os.tmpdir(),`wish-tree-prod-clock-${process.pid}.sqlite`);
-  const child=spawn(process.execPath,['server/index.js'],{cwd:process.cwd(),env:{...process.env,NODE_ENV:'production',PORT:String(port),DB_PATH:database,OPERATOR_NAME:'Fake Test Operator',CONTACT_EMAIL:'test@example.test',WHATSAPP_NUMBER:'2348000000000',BACKUP_RETENTION_DAYS:'5'},stdio:'ignore'});
+  const child=spawn(process.execPath,['server/index.js'],{cwd:process.cwd(),env:{...process.env,NODE_ENV:'production',PORT:String(port),DB_PATH:database,OPERATOR_NAME:'Fake Test Operator',WHATSAPP_NUMBER:'2348000000000',BACKUP_RETENTION_DAYS:'5',PIN_PEPPER:'launch-round-pepper-value-at-least-32-characters',PIN_ENC_KEY:'b'.repeat(64)},stdio:'ignore'});
   try{
     let ready=false;for(let i=0;i<80;i++){try{if((await fetch(`http://127.0.0.1:${port}/api/health`)).ok){ready=true;break}}catch{}await new Promise(r=>setTimeout(r,100))}
     expect(ready).toBe(true);const response=await request.post(`http://127.0.0.1:${port}/__test/clock`,{data:{now:'2026-12-25T00:00:00.000Z'}});expect(response.status()).toBe(404);

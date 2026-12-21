@@ -170,11 +170,10 @@ test('test-only clock override crosses the Lagos unlock boundary',async()=>{
   assert.equal((await (await fetch(`${base}/api/trees/${tree.slug}?visitor=after`)).json()).unlocked,true);
   await fetch(`${base}/__test/clock`,{method:'DELETE'});
 });
-test('production config requires contact and PIN secrets; test clock override rejects production mode',()=>{
-  const config={OPERATOR_NAME:'Operator',CONTACT_EMAIL:'hello@example.com',WHATSAPP_NUMBER:'2348012345678',BACKUP_RETENTION_DAYS:'5',PIN_PEPPER:'a'.repeat(40),PIN_ENC_KEY:'b'.repeat(64)};
-  assert.throws(()=>validateProductionConfig({}),/OPERATOR_NAME, CONTACT_EMAIL, WHATSAPP_NUMBER, BACKUP_RETENTION_DAYS, PIN_PEPPER, PIN_ENC_KEY/);
+test('production config requires WhatsApp and PIN secrets; test clock override rejects production mode',()=>{
+  const config={OPERATOR_NAME:'Operator',WHATSAPP_NUMBER:'2348012345678',BACKUP_RETENTION_DAYS:'5',PIN_PEPPER:'a'.repeat(40),PIN_ENC_KEY:'b'.repeat(64)};
+  assert.throws(()=>validateProductionConfig({}),/OPERATOR_NAME, WHATSAPP_NUMBER, BACKUP_RETENTION_DAYS, PIN_PEPPER, PIN_ENC_KEY/);
   assert.equal(validateProductionConfig(config),true);
-  assert.throws(()=>validateProductionConfig({...config,CONTACT_EMAIL:'not an email'}),/valid email address/);
   assert.throws(()=>validateProductionConfig({...config,PIN_PEPPER:'short'}),/at least 32 characters/);
   assert.throws(()=>validateProductionConfig({...config,PIN_ENC_KEY:'bad'}),/exactly 32 bytes/);
   const mode=process.env.NODE_ENV;process.env.NODE_ENV='production';

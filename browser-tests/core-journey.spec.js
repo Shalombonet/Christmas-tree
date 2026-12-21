@@ -3,6 +3,8 @@ import {test,expect} from '@playwright/test';
 test('planting opens the tree; the invite is public and message form works',async({page,request})=>{
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
   await page.goto('/?home=1');
+  await expect(page.locator('.hero h1')).toContainText('your family\u2019s');
+  await expect(page.locator('body')).not.toContainText(/[ÃÂ]|â.|ðŸ/);
   await page.getByRole('button',{name:'Plant the tree'}).first().click();
   await page.getByPlaceholder('The Okafor Family').fill('A tree for everyone we love');
   await page.getByRole('button',{name:'Choose the look'}).click();

@@ -9,10 +9,9 @@ import { pathToFileURL } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 try { process.loadEnvFile(path.join(here,'../.env')); } catch (error) { if (error.code !== 'ENOENT') throw error; }
 export function validateProductionConfig(env=process.env) {
-  const required = ['OPERATOR_NAME','CONTACT_EMAIL','WHATSAPP_NUMBER','BACKUP_RETENTION_DAYS','PIN_PEPPER','PIN_ENC_KEY'];
+  const required = ['OPERATOR_NAME','WHATSAPP_NUMBER','BACKUP_RETENTION_DAYS','PIN_PEPPER','PIN_ENC_KEY'];
   const missing = required.filter(key => !env[key]?.trim());
   if (missing.length) throw new Error(`Production configuration is incomplete. Set: ${missing.join(', ')}.`);
-  if (env.CONTACT_EMAIL?.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(env.CONTACT_EMAIL)) throw new Error('CONTACT_EMAIL must be a valid email address when provided.');
   if (env.WHATSAPP_NUMBER.replace(/\D/g,'').length < 7) throw new Error('WHATSAPP_NUMBER must include an international number with country code.');
   if (env.PIN_PEPPER.length < 32) throw new Error('PIN_PEPPER must contain at least 32 characters.');
   const encryptionKey=/^[a-f\d]{64}$/i.test(env.PIN_ENC_KEY)?Buffer.from(env.PIN_ENC_KEY,'hex'):Buffer.from(env.PIN_ENC_KEY,'base64');
@@ -167,7 +166,7 @@ const pick = (value, choices, fallback) => choices.includes(value) ? value : fal
 const safeTree = t => ({ name:t.name, slug:t.slug, kind:t.kind || 'family', style:t.style, light:t.light, animation:t.animation, topper:t.topper, ornamentTheme:t.ornament_theme, privacy:'link', timezone:t.timezone, unlockDate:t.unlock_date, public:!!t.public });
 
 app.get('/api/health', (_,res) => res.json({ ok:true, time:clock().toISOString() }));
-app.get('/api/config',(_,res)=>res.json({operatorName:clean(process.env.OPERATOR_NAME,200)||null,operatorAddress:clean(process.env.OPERATOR_ADDRESS,300)||null,backupRetention:clean(process.env.BACKUP_RETENTION_DAYS,120)||null,contactEmail:clean(process.env.CONTACT_EMAIL,200)||null,whatsappNumber:(process.env.WHATSAPP_NUMBER||'').replace(/\D/g,'').slice(0,20)||null}));
+app.get('/api/config',(_,res)=>res.json({operatorName:clean(process.env.OPERATOR_NAME,200)||null,operatorAddress:clean(process.env.OPERATOR_ADDRESS,300)||null,backupRetention:clean(process.env.BACKUP_RETENTION_DAYS,120)||null,whatsappNumber:(process.env.WHATSAPP_NUMBER||'').replace(/\D/g,'').slice(0,20)||null}));
 app.post('/api/trees', rateLimit('create-tree', 20, 60*60*1000), (req,res) => {
   const name = clean(req.body?.name, MAX_NAME);
   if (name.length < 2 || name !== req.body?.name?.trim()) return res.status(400).json({ error:'Tree names must be 2 to 72 characters.' });

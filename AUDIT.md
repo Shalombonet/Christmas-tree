@@ -2,7 +2,7 @@
 
 Updated: 21 December 2026
 
-Status reflects this working tree. “Done, untested” means implemented in code but not verified end to end in the current pass. “Not done” means a requested requirement is still missing or materially incomplete.
+Status reflects this working tree. "Done, untested" means implemented but not verified end to end in this pass. "Not done" means a requested requirement is still missing.
 
 | Item | Status | Known problems |
 | --- | --- | --- |
@@ -12,7 +12,7 @@ Status reflects this working tree. “Done, untested” means implemented in cod
 | 4. Locked responses omit names and text | done, untested | API tests cover omission; browser/network bundle checks have not been rerun after the latest edits. |
 | 5. Pre-Christmas count only | done, untested | Verify rendered visitor-facing UI at all viewports. |
 | 6. Self-hosted fonts | done, untested | Gloock, Newsreader and Reenie Beanie are self-hosted/preloaded. No Google font imports found. |
-| 7. Production configuration | done, untested | Six secrets are required at production startup and documented in `.env.example`; real operator values are missing. |
+| 7. Production configuration | done, untested | Five environment values are required at production startup and documented in `.env.example`; real operator values are missing. |
 | 8. Layout, heading, countdown, wizard | not done | Existing visual work is present, but continuous-band and non-overlap conditions need fresh browser review. |
 | 9. Bounded message pile and seed script | done, untested | API seed command is development-only. Need current screenshots for 5, 24 and 80 messages. |
 | 10. Hide unfinished controls | not done | Legacy UI/API fields remain for some hidden settings; complete destination and copy scan is needed. |
@@ -43,17 +43,17 @@ Status reflects this working tree. “Done, untested” means implemented in cod
 
 ## Verification recorded this pass
 
-- `npm test`: 19 passed after the final idea-chip interaction change.
-- `npm run build`: passed after the final idea-chip interaction change.
-- Focused Chromium journeys: PIN entry passed 1/1; the updated current plant/invite/message journey passed 1/1.
+- `npm test`: 19 passed after switching production support configuration to WhatsApp only.
+- `npm run build`: passed after the landing-page Unicode repair and WhatsApp-only changes.
+- `npm run smoke:production`: passed title, social metadata, absolute image and production clock checks.
+- Focused Chromium journeys: PIN entry passed 1/1; the current plant/invite/message journey passed 1/1, including a rendered landing-page mojibake regression check.
 - Full Chromium suite: not completed. Some older `launch-round` cases still assert removed wizard and message wording and need updating before a full-suite result can be reported.
 
 ## Needs your input
 
 - Operator name
-- Contact email
 - WhatsApp number
 - Backup retention period
-- Confirmation of the exact public backup schedule/location and support/report handling process before the legal pages are final
+- Confirmation of the backup schedule and storage location
 
 No deployment has been performed. This audit does not mark the project launch-ready.

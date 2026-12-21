@@ -1,1 +1,16 @@
-fetch('/api/config').then(r=>r.ok?r.json():{}).then(c=>{const op=document.getElementById('operator');if(op)op.textContent=c.operatorName||'';const address=document.getElementById('address');if(address)address.textContent=c.operatorAddress?c.operatorAddress+' · ':'';const retention=document.getElementById('retention');if(retention)retention.textContent=c.backupRetention?c.backupRetention+' days':'the period configured by the operator';const email=document.getElementById('email');if(email){email.textContent='';if(c.contactEmail){const a=document.createElement('a');a.href='mailto:'+c.contactEmail;a.textContent=c.contactEmail;email.append(a)}else email.hidden=true}const report=document.getElementById('report-link');if(report&&c.contactEmail){report.href='mailto:'+c.contactEmail+'?subject=Please%20review%20a%20message';report.hidden=false}const meta=document.querySelector('.meta');if(meta&&(!c.operatorName||!c.contactEmail))meta.hidden=true;const wa=document.getElementById('whatsapp');if(wa&&c.whatsappNumber){wa.href='https://wa.me/'+c.whatsappNumber;wa.hidden=false}}).catch(()=>{for(const id of ['operator','email','retention']){const e=document.getElementById(id);if(e)e.textContent=''}});
+fetch('/api/config').then(r=>r.ok?r.json():{}).then(c=>{
+  const operator=document.getElementById('operator');
+  if(operator)operator.textContent=c.operatorName||'A Wish Tree operator';
+  const address=document.getElementById('address');
+  if(address)address.textContent=c.operatorAddress?c.operatorAddress+' · ':'';
+  const retention=document.getElementById('retention');
+  if(retention)retention.textContent=c.backupRetention?c.backupRetention+' days':'the period configured by the operator';
+  for(const id of ['whatsapp','contact-whatsapp','report-link']){
+    const link=document.getElementById(id);
+    if(link&&c.whatsappNumber){
+      const report=id==='report-link'?'?text='+encodeURIComponent('Please review a message on A Wish Tree. Tree link: '):'';
+      link.href='https://wa.me/'+c.whatsappNumber+report;
+      link.hidden=false;
+    }
+  }
+}).catch(()=>{});
